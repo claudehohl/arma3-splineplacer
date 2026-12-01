@@ -43,7 +43,28 @@ SP_activePrefix = format ["s%1", SP_splineCounter];
 if (!isNil "SP_drawEH") then {
     removeMissionEventHandler ["Draw3D", SP_drawEH];
 };
-SP_drawEH = addMissionEventHandler ["Draw3D", { call SP_fnc_draw; }];
+SP_hudHidden = false;
+SP_drawEH = addMissionEventHandler ["Draw3D", {
+    // Follow Eden's "hide interface" state (Backspace). Eden has no event for
+    // it; BIS_fnc_3DENInterface fades its controls and reads the state from
+    // the fade of the PLAY button (IDC 1023). We read the same value.
+    private _play = (findDisplay 313) displayCtrl 1023;
+    if (!isNull _play) then {
+        private _hidden = ctrlFade _play > 0.5;
+        if (_hidden isNotEqualTo SP_hudHidden) then {
+            SP_hudHidden = _hidden;
+            {
+                private _ctrl = uiNamespace getVariable [_x, controlNull];
+                if (!isNull _ctrl) then {
+                    _ctrl ctrlSetFade ([0, 1] select _hidden);
+                    _ctrl ctrlEnable !_hidden;
+                    _ctrl ctrlCommit 0.1;
+                };
+            } forEach ["SP_overlayBg", "SP_overlayLabel", "SP_overlayBtn"];
+        };
+    };
+    call SP_fnc_draw;
+}];
 
 // ─── Eden overlay (active spline indicator + New Spline button) ───────────────
 // Re-create controls every init (terrain reload removes previous display children)
@@ -57,6 +78,7 @@ if (!isNull _display) then {
     } forEach ["SP_overlayBg", "SP_overlayLabel", "SP_overlayBtn", "SP_overlayLbl"];
     if (!isNil "SP_hudKeyEH") then {
         _display displayRemoveEventHandler ["KeyDown", SP_hudKeyEH];
+        SP_hudKeyEH = nil;
     };
 
     // Layout uses Eden's own control classes (ctrlStatic / ctrlButton) with
@@ -108,21 +130,7 @@ if (!isNull _display) then {
         };
     }];
 
-    // Hide/show overlay when Backspace toggles the Eden HUD
-    // Guard: only react when no text field has focus (same condition Eden uses internally)
-    SP_hudKeyEH = _display displayAddEventHandler ["KeyDown", {
-        params ["_display", "_key"];
-        if (_key != 14) exitWith { false };
-        if (ctrlType (focusedCtrl _display) == 2) exitWith { false };
-        private _bg = uiNamespace getVariable ["SP_overlayBg", controlNull];
-        if (isNull _bg) exitWith { false };
-        private _show = !(ctrlShown _bg);
-        {
-            private _ctrl = uiNamespace getVariable [_x, controlNull];
-            if (!isNull _ctrl) then { _ctrl ctrlShow _show; };
-        } forEach ["SP_overlayBg", "SP_overlayLabel", "SP_overlayBtn"];
-        false
-    }];
+    // Hiding with Eden's interface (Backspace) is handled in the Draw3D handler above.
 };
 
 // ─── Auto-increment waypoint names ───────────────────────────────────────────
