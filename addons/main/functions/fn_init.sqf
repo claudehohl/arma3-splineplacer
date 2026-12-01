@@ -12,6 +12,9 @@ SP_settings set ["spacing",    4.0];
 SP_settings set ["alignToDir", true];
 SP_settings set ["snapGround", true];
 SP_settings set ["resolution", 20];
+SP_settings set ["previewSpacing", 2.0];     // metres between preview line points
+SP_settings set ["drawDistLines",  2000];    // hide a spline (line + waypoint icons) beyond this camera distance
+SP_settings set ["drawDistDots",   400];     // hide placement dots beyond this camera distance
 
 SP_waypointClasses    = ["SP_Waypoint", "SP_WaypointGround"];
 SP_splines            = createHashMap;   // key = prefix (e.g. "s1") → per-spline state HashMap
@@ -146,7 +149,7 @@ SP_entityAddedEH = add3DENEventHandler ["OnEditableEntityAdded", {
 
     // Guard against double-fire: set3DENAttribute can re-trigger OnEditableEntityAdded.
     private _key = str _entity;
-    if (_key in keys SP_handledEntities) exitWith {};
+    if (_key in SP_handledEntities) exitWith {};
     SP_handledEntities set [_key, true];
 
     // Defer one frame: Eden applies the copied name AFTER the EH fires for duplicates.

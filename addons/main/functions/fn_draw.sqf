@@ -2,16 +2,16 @@
     SP_fnc_draw
     Called every frame via the Draw3D mission event handler.
     - Recomputes splines only when SP_dirty is true (Dragged3DEN, entity add/remove)
-    - Draws stored visuals every frame (icons, lines, dots)
+    - Draws stored visuals every frame (icons, lines, dots), culled by camera distance
     - Manages per-group state in SP_splines HashMap
 */
-
-// Use shared palette from SP_colorPalette (defined in fn_init), with draw-specific alpha
-private _palette = SP_colorPalette apply { [_x select 0, _x select 1, _x select 2, 0.85] };
 
 // ── Recompute when dirty (Dragged3DEN, entity add/remove, init) ──────────────
 if (SP_dirty) then {
     SP_dirty = false;
+
+    // Use shared palette from SP_colorPalette (defined in fn_init), with draw-specific alpha
+    private _palette = SP_colorPalette apply { [_x select 0, _x select 1, _x select 2, 0.85] };
 
     // ── Recover generated objects after Play Scenario (runs once per init cycle) ─
     if (!isNil "SP_needsRecovery" && SP_needsRecovery) then {
@@ -24,7 +24,7 @@ if (SP_dirty) then {
         {
             private _lbName = (_x get3DENAttribute "name") select 0;
             private _prefix = _lbName regexReplace ["^sp_", ""] regexReplace ["_\d+$", ""];
-            if !(_prefix in keys SP_splines) then {
+            if !(_prefix in SP_splines) then {
                 SP_splines set [_prefix, createHashMap];
             };
             private _state = SP_splines get _prefix;
@@ -76,7 +76,7 @@ if (SP_dirty) then {
         private _prefix = if (_name regexMatch "^.+_\d+$") then {
             _name regexReplace ["_\d+$", ""]
         } else { _name };
-        if !(_prefix in keys _groups) then {
+        if !(_prefix in _groups) then {
             _groups set [_prefix, []];
         };
         (_groups get _prefix) pushBack [_name, _x];
@@ -92,7 +92,7 @@ if (SP_dirty) then {
     // ── Remove stale groups (prefix no longer has any waypoints) ─────────────
     {
         private _prefix = _x;
-        if !(_prefix in keys _groups) then {
+        if !(_prefix in _groups) then {
             private _state = SP_splines get _prefix;
             private _oldObjs = (_state getOrDefault ["generatedObjects", []]) select { !isNull _x };
             if (_oldObjs isNotEqualTo []) then {
@@ -121,7 +121,7 @@ if (SP_dirty) then {
         // future drags and sync changes set SP_dirty
         {
             private _key = str _x;
-            if !(_key in keys SP_dragEHs) then {
+            if !(_key in SP_dragEHs) then {
                 _x addEventHandler ["Dragged3DEN", { SP_dirty = true; }];
                 _x addEventHandler ["ConnectionChanged3DEN", { SP_dirty = true; }];
                 SP_dragEHs set [_key, true];
@@ -136,7 +136,7 @@ if (SP_dirty) then {
         } else {
 
             // Ensure state entry exists
-            if !(_prefix in keys SP_splines) then {
+            if !(_prefix in SP_splines) then {
                 SP_splines set [_prefix, createHashMap];
             };
             private _state = SP_splines get _prefix;
@@ -160,7 +160,7 @@ if (SP_dirty) then {
             // Register Dragged3DEN and ConnectionChanged3DEN on reference object
             if (!isNull _currentRef) then {
                 private _refKey = str _currentRef;
-                if !(_refKey in keys SP_dragEHs) then {
+                if !(_refKey in SP_dragEHs) then {
                     _currentRef addEventHandler ["Dragged3DEN", { SP_dirty = true; }];
                     _currentRef addEventHandler ["ConnectionChanged3DEN", { SP_dirty = true; }];
                     SP_dragEHs set [_refKey, true];
@@ -197,7 +197,7 @@ if (SP_dirty) then {
             // Register Dragged3DEN and ConnectionChanged3DEN on distance object
             if (!isNull _distObj) then {
                 private _distKey = str _distObj;
-                if !(_distKey in keys SP_dragEHs) then {
+                if !(_distKey in SP_dragEHs) then {
                     _distObj addEventHandler ["Dragged3DEN", { SP_dirty = true; }];
                     _distObj addEventHandler ["ConnectionChanged3DEN", { SP_dirty = true; }];
                     SP_dragEHs set [_distKey, true];
@@ -251,10 +251,35 @@ if (SP_dirty) then {
                     (SP_settings get "spacing") max 0.1
                 };
                 private _resolution = SP_settings get "resolution";
-                private _previewSamples   = [_controlPoints, 0.5, _resolution] call SP_fnc_sampleSpline;
+                private _previewSpacing   = (SP_settings getOrDefault ["previewSpacing", 2.0]) max 0.1;
+                private _previewSamples   = [_controlPoints, _previewSpacing, _resolution] call SP_fnc_sampleSpline;
                 private _placementSamples = [_controlPoints, _spacing, _resolution] call SP_fnc_sampleSpline;
-                _state set ["cachedPreviewSamples",   _previewSamples];
                 _state set ["cachedPlacementSamples", _placementSamples];
+
+                // Draw data, computed once here instead of every frame:
+                // positions already in AGL (drawLine3D/drawIcon3D take AGL),
+                // plus a bounding sphere for camera distance culling.
+                private _lineAGL = _previewSamples apply { ASLToAGL (_x select 0) };
+                private _dotsAGL = _placementSamples apply { ASLToAGL (_x select 0) };
+
+                // sampleSpline stops at the last full spacing step, up to one
+                // spacing short of the end. The spline passes through the last
+                // control point, so close the line there.
+                private _endAGL = ASLToAGL (_controlPoints select (count _controlPoints - 1));
+                if (_lineAGL isEqualTo [] || {((_lineAGL select (count _lineAGL - 1)) distance _endAGL) > 0.01}) then {
+                    _lineAGL pushBack _endAGL;
+                };
+                private _center  = [0,0,0];
+                private _radius  = 0;
+                if (_lineAGL isNotEqualTo []) then {
+                    { _center = _center vectorAdd _x; } forEach _lineAGL;
+                    _center = _center vectorMultiply (1 / count _lineAGL);
+                    { _radius = _radius max (_center distance _x); } forEach _lineAGL;
+                };
+                _state set ["drawLineAGL", _lineAGL];
+                _state set ["drawDotsAGL", _dotsAGL];
+                _state set ["drawCenter",  _center];
+                _state set ["drawRadius",  _radius];
 
                 // Re-read after possible zombie cleanup above
                 private _generatedObjects = _state getOrDefault ["generatedObjects", []];
@@ -304,6 +329,15 @@ if (SP_dirty) then {
 }; // SP_dirty
 
 // ── Draw phase (every frame from stored state) ──────────────────────────────
+// Kept lean on purpose: this runs every frame, unscheduled, with no time limit.
+// Positions are precomputed in AGL above; splines far from the camera are skipped.
+
+// Eden interface hidden (Backspace) → draw nothing, like Eden's own icons.
+if (SP_hudHidden) exitWith {};
+
+private _cam       = positionCameraToWorld [0,0,0];
+private _distLines = SP_settings getOrDefault ["drawDistLines", 2000];
+private _distDots  = SP_settings getOrDefault ["drawDistDots", 400];
 
 // Draw lone waypoints (groups with < 2 members)
 {
@@ -321,11 +355,19 @@ if (SP_dirty) then {
 // Draw spline groups (>= 2 waypoints)
 {
     private _state = _y;
+
+    // Camera distance to the spline's bounding sphere (0 when inside it).
+    // Beyond the limit the whole spline is skipped, waypoint icons included:
+    // icons keep a fixed screen size and would clutter the view from far away.
+    private _dist = (_cam distance (_state getOrDefault ["drawCenter", [0,0,0]]))
+                  - (_state getOrDefault ["drawRadius", 0]);
+    if (_dist > _distLines) then { continue };
+
     private _waypoints = _state getOrDefault ["waypoints", []];
     private _names     = _state getOrDefault ["waypointNames", []];
     private _color     = _state getOrDefault ["color", [1,1,1,0.85]];
 
-    // ── Draw waypoint spheres ─────────────────────────────────────────────────
+    // ── Draw waypoint icons (few; live position so they follow dragging) ────
     {
         drawIcon3D [
             "\a3\ui_f\data\map\markers\nato\b_unknown.paa",
@@ -338,30 +380,22 @@ if (SP_dirty) then {
     } forEach _waypoints;
 
     // ── Draw spline preview ───────────────────────────────────────────────────
-    private _previewSamples = _state getOrDefault ["cachedPreviewSamples", []];
-    if (count _previewSamples >= 2) then {
-        private _prevPos = (_previewSamples select 0) select 0;
-        {
-            private _pos = _x select 0;
-            drawLine3D [
-                ASLToAGL _prevPos,
-                ASLToAGL _pos,
-                _color
-            ];
-            _prevPos = _pos;
-        } forEach (_previewSamples select [1, count _previewSamples - 1]);
+    private _pts = _state getOrDefault ["drawLineAGL", []];
+    for "_i" from 1 to (count _pts - 1) do {
+        drawLine3D [_pts select (_i - 1), _pts select _i, _color];
     };
 
-    // ── Draw placement dots ───────────────────────────────────────────────────
-    {
-        private _pos = _x select 0;
-        drawIcon3D [
-            "\a3\ui_f\data\map\markers\nato\n_unknown.paa",
-            [1, 1, 1, 0.6],
-            ASLToAGL _pos,
-            0.2, 0.2, 0,
-            "", 0, 0
-        ];
-    } forEach (_state getOrDefault ["cachedPlacementSamples", []]);
+    // ── Draw placement dots (only near the camera) ────────────────────────────
+    if (_dist < _distDots) then {
+        {
+            drawIcon3D [
+                "\a3\ui_f\data\map\markers\nato\n_unknown.paa",
+                [1, 1, 1, 0.6],
+                _x,
+                0.2, 0.2, 0,
+                "", 0, 0
+            ];
+        } forEach (_state getOrDefault ["drawDotsAGL", []]);
+    };
 
 } forEach SP_splines;
