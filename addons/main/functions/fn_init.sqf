@@ -59,45 +59,40 @@ if (!isNull _display) then {
         _display displayRemoveEventHandler ["KeyDown", SP_hudKeyEH];
     };
 
-    // SafeZone-Anker: rechte Kante + obere Kante
-    private _rX = safeZoneX + safeZoneW;
-    private _tY = safeZoneY;
+    // Layout uses Eden's own control classes (ctrlStatic / ctrlButton) with
+    // their default font and size, on Eden's pixel grid. Since Arma 2.22 the
+    // engine computes font sizes differently; custom font heights in RscText
+    // got clipped. Eden's own UI renders correctly, so we use what Eden uses.
+    private _gw = pixelW * pixelGrid * 0.5;              // Eden GRID_W
+    private _gh = pixelH * pixelGrid * 0.5;              // Eden GRID_H
+    private _h  = 5 * _gh;                               // Eden default row height
+    private _bw = 5 * _gw;                               // square button
+    private _w  = 25 * _gw + _bw;                        // label + button
+    private _x  = safeZoneX + safeZoneW - 0.42 - _w;     // right edge stays where it was
+    private _y  = safeZoneY + 0.134;
 
     // Background panel
-    private _bg = _display ctrlCreate ["RscBackground", -1];
-    _bg ctrlSetPosition [_rX - 0.653, _tY + 0.134, 0.233, 0.05];
-    _bg ctrlSetBackgroundColor [0, 0, 0, 0.4];
+    private _bg = _display ctrlCreate ["ctrlStatic", -1];
+    _bg ctrlSetPosition [_x, _y, _w, _h];
+    _bg ctrlSetBackgroundColor [0, 0, 0, 0.6];
     _bg ctrlCommit 0;
     uiNamespace setVariable ["SP_overlayBg", _bg];
 
     // Label: "Spline: sN"
     private _initColor = SP_colorPalette select ((SP_splineCounter - 1) mod count SP_colorPalette);
-    private _label = _display ctrlCreate ["RscText", -1];
-    _label ctrlSetPosition [_rX - 0.65, _tY + 0.076, 0.27, 0.1];
+    private _label = _display ctrlCreate ["ctrlStatic", -1];
+    _label ctrlSetPosition [_x + _gw, _y, _w - _bw - _gw, _h];
     _label ctrlSetText format ["Spline: %1", SP_activePrefix];
     _label ctrlSetTextColor _initColor;
-    _label ctrlSetFont "EtelkaNarrowMediumPro";
-    _label ctrlSetFontHeight 0.05;
     _label ctrlCommit 0;
     uiNamespace setVariable ["SP_overlayLabel", _label];
 
     // Button: [+]
-    private _btn = _display ctrlCreate ["RscButton", -1];
-    _btn ctrlSetPosition [_rX - 0.47, _tY + 0.136, 0.05, 0.048];
-    _btn ctrlSetFont "EtelkaNarrowMediumPro";
-    _btn ctrlSetFontHeight 0.060;
+    private _btn = _display ctrlCreate ["ctrlButton", -1];
+    _btn ctrlSetPosition [_x + _w - _bw, _y, _bw, _h];
+    _btn ctrlSetText "+";
     _btn ctrlCommit 0;
     uiNamespace setVariable ["SP_overlayBtn", _btn];
-
-    // Label über dem Button
-    private _lbl = _display ctrlCreate ["RscText", -1];
-    _lbl ctrlSetPosition [_rX - 0.458, _tY + 0.023, 0.10, 0.2];
-    _lbl ctrlSetText "+";
-    _lbl ctrlSetFont "EtelkaNarrowMediumPro";
-    _lbl ctrlSetFontHeight 0.060;
-    _lbl ctrlSetTextColor [1, 1, 1, 1];
-    _lbl ctrlCommit 0;
-    uiNamespace setVariable ["SP_overlayLbl", _lbl];
 
     // Button action: generate new spline ID, update label + color
     _btn ctrlAddEventHandler ["ButtonClick", {
@@ -125,7 +120,7 @@ if (!isNull _display) then {
         {
             private _ctrl = uiNamespace getVariable [_x, controlNull];
             if (!isNull _ctrl) then { _ctrl ctrlShow _show; };
-        } forEach ["SP_overlayBg", "SP_overlayLabel", "SP_overlayBtn", "SP_overlayLbl"];
+        } forEach ["SP_overlayBg", "SP_overlayLabel", "SP_overlayBtn"];
         false
     }];
 };
